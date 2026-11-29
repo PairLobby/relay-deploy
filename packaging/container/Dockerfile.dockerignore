@@ -1,0 +1,15 @@
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!packages/**
+!targets/**
+!packaging/**
+**/node_modules
+**/dist
+**/*.sqlite
+**/secrets
+**/.env
+**/.env.*

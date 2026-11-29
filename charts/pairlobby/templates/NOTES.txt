@@ -1,0 +1,18 @@
+PairLobby relay {{ include "pairlobby.fullname" . }}: one pod, one SQLite writer.
+
+Endpoint: {{ .Values.endpoint }}
+Service:  {{ include "pairlobby.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }} (ClusterIP)
+
+- This chart creates no Ingress or TLS. Route {{ .Values.endpoint }} to the Service with your
+  own ingress, and preserve the Host header: the relay accepts only the endpoint's host.
+- Credentials come from Secret "{{ .Values.existingSecret.name }}" (keys
+  "{{ .Values.existingSecret.createTokenKey }}" and "{{ .Values.existingSecret.membersKey }}").
+{{- if .Values.secrets.refreshSidecar }}
+  Member changes take effect within about {{ add .Values.secrets.refreshSeconds 60 }} seconds.
+  A create-token change needs: kubectl rollout restart deployment/{{ include "pairlobby.fullname" . }}
+{{- else }}
+  Any Secret change needs: kubectl rollout restart deployment/{{ include "pairlobby.fullname" . }}
+{{- end }}
+- Volume claims are kept on uninstall (helm.sh/resource-policy: keep).
+- Status: unvalidated. The chart's Helm lint/template/schema tests have not yet been run, and it
+  has never been run on a live cluster or cloud.

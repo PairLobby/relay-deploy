@@ -1,0 +1,44 @@
+name: Validate deployment toolkit
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install exact dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install pinned Helm for offline chart checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          helm_tools=$(mktemp -d)
+          curl --fail --silent --show-error --location https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz -o "$helm_tools/helm.tar.gz"
+          printf '%s  %s\n' d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983 "$helm_tools/helm.tar.gz" | sha256sum --check
+          tar -xzf "$helm_tools/helm.tar.gz" -C "$helm_tools"
+          echo "HELM=$helm_tools/linux-amd64/helm" >> "$GITHUB_ENV"
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit, schema, security and Helm checks
+        run: npm test
+      - name: Require the Docker integration prerequisites
+        run: |
+          docker version
+          docker compose version
+      - name: Disposable container lifecycle checks
+        run: npm run test:integration

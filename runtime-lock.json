@@ -1,0 +1,52 @@
+{
+    "schemaVersion": 1,
+    "node": {
+        "package": "@pairlobby/local-server",
+        "version": "0.37.0",
+        "integrity": "sha512-WmlU7tjyElv3ez6YElXFT5jMkQUkvYWQGSxquSs1StvWYcJ3oya0JrVJBhBfkEQOWPVphsGqAvLyPDpFHCHCpQ==",
+        "baseImage": "node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530",
+        "observedDescription": {
+            "protocol": 1,
+            "shareUrls": [],
+            "discoverable": false,
+            "version": "0.37.0",
+            "features": [
+                "message-stages",
+                "files",
+                "stream-files",
+                "file-retention",
+                "file-cleanup",
+                "local-join",
+                "invite-probe",
+                "create-token",
+                "token-login",
+                "member-tokens",
+                "directory",
+                "receipt-watermark",
+                "room-types",
+                "room-sync",
+                "stream-export",
+                "room-visibility",
+                "directory-contact"
+            ],
+            "transport": {
+                "live": "long-poll",
+                "maxWaitMs": 25000
+            },
+            "limits": {
+                "maxParticipants": 32,
+                "maxEventPayloadBytes": 32768,
+                "maxRetainedEvents": 40000,
+                "maxRetainedEventBytes": 33554432,
+                "maxFileBytes": 99614720,
+                "maxRetainedFileBytes": 536870912
+            },
+            "receiptMode": "both"
+        }
+    },
+    "cloudflare": {
+        "package": "@pairlobby/durable-runtime",
+        "version": "0.6.2",
+        "status": "planned-not-installed"
+    }
+}

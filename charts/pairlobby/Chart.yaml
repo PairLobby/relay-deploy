@@ -1,0 +1,13 @@
+apiVersion: v2
+name: pairlobby
+description: Standalone single-writer PairLobby relay (SQLite on one CSI persistent volume)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+# ReadWriteOncePod is GA from Kubernetes 1.29.
+kubeVersion: ">=1.29.0-0"
+license: MIT
+annotations:
+  pairlobby.com/runtime-version: "0.37.0"
+  pairlobby.com/state-ownership: single-instance
+  pairlobby.com/validation: "offline validated with Helm 4.3.2; live cluster and cloud unvalidated"

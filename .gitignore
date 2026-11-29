@@ -148,6 +148,17 @@ vite.config.ts.timestamp-*
 # Astro generated types
 .astro/
 
+# Local relay installations and credentials (not source artifacts).
+installations/
+secrets/
+credentials/
+data/
+backups/
+*.token
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
 # Turbo Repo (https://turborepo.dev/)
 .turbo
 
