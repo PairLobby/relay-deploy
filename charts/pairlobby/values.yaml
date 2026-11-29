@@ -1,0 +1,79 @@
+# Standalone single-writer PairLobby relay. values.schema.json rejects unknown keys.
+# Secret VALUES never go here: only the name and keys of an existing Secret.
+
+# Exactly one pod owns the SQLite database. The schema refuses any other value.
+replicas: 1
+
+# Required: the origin people use to reach the relay, e.g. https://relay.example.test.
+# https for an operator-managed TLS ingress or load balancer (this chart creates none);
+# http only for loopback (kubectl port-forward). Forwarded headers are never trusted.
+endpoint: ""
+
+image:
+  # Build from packaging/container/Dockerfile and push to your own registry.
+  repository: pairlobby-relay
+  tag: "0.1.0"
+  # Optional sha256 digest; when set, the image is referenced by digest.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Required: an existing Secret holding the create token and the members JSONL.
+existingSecret:
+  name: ""
+  createTokenKey: create-token
+  membersKey: members.jsonl
+
+secrets:
+  # true: a sidecar copies changed members into the in-memory secrets volume, and the relay
+  # rereads them within about a minute. A changed create token still needs a rollout.
+  # false: any Secret change needs a rollout (kubectl rollout restart).
+  refreshSidecar: true
+  refreshSeconds: 30
+
+persistence:
+  # Required attestation: the StorageClass provisions persistent local or block CSI volumes
+  # (not NFS, SMB or another network filesystem, and not ephemeral storage).
+  attestPersistentBlockStorage: false
+  # ReadWriteOncePod (preferred) needs a CSI driver; ReadWriteOnce is only per node.
+  accessMode: ReadWriteOncePod
+  data:
+    size: 5Gi
+    # Empty: the cluster's default StorageClass.
+    storageClassName: ""
+    existingClaim: ""
+  backups:
+    size: 10Gi
+    storageClassName: ""
+    existingClaim: ""
+
+backup:
+  intervalSeconds: 60
+  keep: 10
+
+# The pod's terminationGracePeriodSeconds; the relay finishes draining and its final
+# backup within this, minus a two-second margin.
+shutdownGraceSeconds: 30
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# Must own nothing else on the volumes; it also owns the materialized secrets.
+securityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+resources:
+  relay:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
+  materializer:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 128Mi}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}

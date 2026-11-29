@@ -1,0 +1,161 @@
+{{- include "pairlobby.validate" . -}}
+{{- $fullname := include "pairlobby.fullname" . -}}
+{{- $image := include "pairlobby.image" . -}}
+{{- $containerSecurity := dict "readOnlyRootFilesystem" true "allowPrivilegeEscalation" false "runAsNonRoot" true "capabilities" (dict "drop" (list "ALL")) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "pairlobby.labels" . | nindent 4 }}
+  annotations:
+    pairlobby.com/state-ownership: single-instance
+spec:
+  # One active SQLite writer. Recreate stops the old pod before the new one starts; the
+  # ReadWriteOncePod claim and the in-container flock refuse any overlap that remains.
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "pairlobby.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pairlobby.selectorLabels" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ int .Values.shutdownGraceSeconds }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ int .Values.securityContext.runAsUser }}
+        runAsGroup: {{ int .Values.securityContext.runAsGroup }}
+        fsGroup: {{ int .Values.securityContext.fsGroup }}
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        # Copies the projected Secret (root-owned, symlinked, group-readable) into an in-memory
+        # volume as owner-only regular files, after validating the members JSONL.
+        - name: materialize-secrets
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "/app/dist/packaging/container/src/k8s-secrets-main.js", "once"]
+          env:
+            {{- include "pairlobby.materializerEnv" . | nindent 12 }}
+          securityContext:
+            {{- toYaml $containerSecurity | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources.materializer | nindent 12 }}
+          volumeMounts:
+            - {name: secret-source, mountPath: /run/pairlobby-secret-source, readOnly: true}
+            - {name: secrets, mountPath: /run/pairlobby-secrets}
+      containers:
+        - name: relay
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - {name: http, containerPort: 8080, protocol: TCP}
+          env:
+            - {name: PAIRLOBBY_PUBLIC_URL, value: {{ .Values.endpoint | quote }}}
+            - {name: PAIRLOBBY_DEPLOY_CREATE_TOKEN_NAME, value: create-token}
+            - {name: PAIRLOBBY_DEPLOY_MEMBERS_NAME, value: members.jsonl}
+            - {name: PAIRLOBBY_DEPLOY_BACKUP_INTERVAL_SECONDS, value: {{ int .Values.backup.intervalSeconds | quote }}}
+            - {name: PAIRLOBBY_DEPLOY_BACKUP_KEEP, value: {{ int .Values.backup.keep | quote }}}
+            - {name: PAIRLOBBY_DEPLOY_SHUTDOWN_GRACE_SECONDS, value: {{ int .Values.shutdownGraceSeconds | quote }}}
+          # Readiness is the supervisor's loopback-only endpoint (127.0.0.1:8081), reached by
+          # the in-container healthcheck: it reports starting and draining, not just liveness.
+          startupProbe:
+            exec:
+              command: ["node", "/app/dist/packaging/container/src/healthcheck.js"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["node", "/app/dist/packaging/container/src/healthcheck.js"]
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 1
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            {{- toYaml $containerSecurity | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources.relay | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: backups, mountPath: /backups}
+            - {name: secrets, mountPath: /run/pairlobby-secrets, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+        {{- if .Values.secrets.refreshSidecar }}
+        # Re-materializes changed members so the relay rereads them (its watcher polls about
+        # once a minute). An invalid Secret update keeps the last valid files. A changed create
+        # token is copied but only takes effect after a rollout.
+        - name: refresh-secrets
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "/app/dist/packaging/container/src/k8s-secrets-main.js", "watch"]
+          env:
+            {{- include "pairlobby.materializerEnv" . | nindent 12 }}
+            - {name: PAIRLOBBY_K8S_REFRESH_SECONDS, value: {{ int .Values.secrets.refreshSeconds | quote }}}
+          securityContext:
+            {{- toYaml $containerSecurity | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources.materializer | nindent 12 }}
+          volumeMounts:
+            - {name: secret-source, mountPath: /run/pairlobby-secret-source, readOnly: true}
+            - {name: secrets, mountPath: /run/pairlobby-secrets}
+        {{- end }}
+      volumes:
+        - name: secret-source
+          secret:
+            secretName: {{ .Values.existingSecret.name | quote }}
+            # Group-readable so the non-root materializer (fsGroup) can read it; the relay
+            # never mounts this volume.
+            defaultMode: 288 # 0440 octal
+            optional: false
+            items:
+              - {key: {{ .Values.existingSecret.createTokenKey | quote }}, path: {{ .Values.existingSecret.createTokenKey | quote }}}
+              - {key: {{ .Values.existingSecret.membersKey | quote }}, path: {{ .Values.existingSecret.membersKey | quote }}}
+        - name: secrets
+          emptyDir:
+            medium: Memory
+            sizeLimit: 4Mi
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "pairlobby.dataClaim" . }}
+        - name: backups
+          persistentVolumeClaim:
+            claimName: {{ include "pairlobby.backupsClaim" . }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

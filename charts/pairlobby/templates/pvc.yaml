@@ -1,0 +1,26 @@
+{{- include "pairlobby.validate" . -}}
+{{- range $role, $volume := dict "data" .Values.persistence.data "backups" .Values.persistence.backups }}
+{{- if not $volume.existingClaim }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ printf "%s-%s" (include "pairlobby.fullname" $) $role }}
+  labels:
+    {{- include "pairlobby.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $role }}
+  annotations:
+    # Uninstalling the release must not delete the rooms or their backups.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - {{ $.Values.persistence.accessMode }}
+  volumeMode: Filesystem
+  {{- if $volume.storageClassName }}
+  storageClassName: {{ $volume.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $volume.size | quote }}
+{{- end }}
+{{- end }}
